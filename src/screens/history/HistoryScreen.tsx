@@ -9,39 +9,85 @@ import {
 
 import { Ionicons } from "@expo/vector-icons";
 import { COLORS } from "../../constants/colors";
+import api from "../../api/api";
+import { useFocusEffect } from "@react-navigation/native";
+import { TouchableOpacity } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import useTheme from "../../hooks/useTheme";
 
-const history = [
-  {
-    id: 1,
-    waste: "Plastic • Paper • Glass",
-    date: "21 July",
-    time: "10:00 AM",
-    points: 50,
-  },
-  {
-    id: 2,
-    waste: "Organic Waste",
-    date: "18 July",
-    time: "2:00 PM",
-    points: 30,
-  },
-  {
-    id: 3,
-    waste: "Metal",
-    date: "15 July",
-    time: "11:30 AM",
-    points: 40,
-  },
-  {
-    id: 4,
-    waste: "Plastic",
-    date: "12 July",
-    time: "9:00 AM",
-    points: 20,
-  },
-];
+const getStatusConfig = (status: string) => {
+  switch (status) {
+    case "PENDING":
+      return {
+        icon: "time",
+        iconColor: "#D97706",
+        iconBackground: "#FEF3C7",
+        label: "Pending",
+      };
+
+    case "ASSIGNED":
+      return {
+        icon: "bicycle",
+        iconColor: "#2563EB",
+        iconBackground: "#DBEAFE",
+        label: "Assigned",
+      };
+
+    case "COMPLETED":
+      return {
+        icon: "checkmark-circle",
+        iconColor: "#16A34A",
+        iconBackground: "#DCFCE7",
+        label: "Completed",
+      };
+
+    case "CANCELLED":
+      return {
+        icon: "close-circle",
+        iconColor: "#DC2626",
+        iconBackground: "#FEE2E2",
+        label: "Cancelled",
+      };
+
+    default:
+      return {
+        icon: "help-circle",
+        iconColor: "#6B7280",
+        iconBackground: "#E5E7EB",
+        label: "Unknown",
+      };
+  }
+};
+
+
 
 export default function HistoryScreen() {
+  const navigation = useNavigation<any>();
+  const { colors } = useTheme();
+const styles = createStyles(colors);
+  const [history, setHistory] = React.useState<any[]>([]);
+useFocusEffect(
+  React.useCallback(() => {
+    const loadHistory = async () => {
+      try {
+        const res = await api.get("/pickups");
+
+        console.log("History:", res.data);
+
+        setHistory(res.data);
+      } catch (err: any) {
+        console.log(
+          "History Error:",
+          err.response?.data || err.message
+        );
+      }
+    };
+
+    loadHistory();
+
+    return () => {};
+  }, [])
+);
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
@@ -52,51 +98,95 @@ export default function HistoryScreen() {
           Pickup History
         </Text>
 
-        {history.map((item) => (
-          <View key={item.id} style={styles.card}>
-            <View style={styles.iconContainer}>
-              <Ionicons
-                name="checkmark-circle"
-                size={32}
-                color="#22C55E"
-              />
-            </View>
+{history.map((item) => {
 
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title}>
-                Pickup Completed
-              </Text>
+  const statusConfig = getStatusConfig(item.status);
 
-              <Text style={styles.subtitle}>
-                {item.waste}
-              </Text>
+  return (
 
-              <Text style={styles.date}>
-                {item.date} • {item.time}
-              </Text>
-            </View>
+    <TouchableOpacity
+  key={item.id}
+  style={styles.card}
+  activeOpacity={0.8}
+  onPress={() =>
+    navigation.navigate("PickupDetails", {
+      pickupId: item.id,
+    })
+  }
+>
 
-            <View style={styles.pointsContainer}>
-              <Text style={styles.points}>
-                +{item.points}
-              </Text>
+      <View
+        style={[
+          styles.iconContainer,
+          {
+            backgroundColor: statusConfig.iconBackground,
+          },
+        ]}
+      >
+        <Ionicons
+          name={statusConfig.icon as any}
+          size={32}
+          color={statusConfig.iconColor}
+        />
+      </View>
 
-              <Text style={styles.pointsLabel}>
-                Points
-              </Text>
-            </View>
-          </View>
-        ))}
+      <View style={{ flex: 1 }}>
+
+        <Text style={styles.title}>
+          Pickup {statusConfig.label}
+        </Text>
+
+       <Text style={styles.subtitle}>
+  📍 {item.address}
+</Text>
+
+{item.items?.map((waste: any) => (
+  <Text
+    key={waste.id}
+    style={{
+       color: colors.subText,
+      marginTop: 4,
+      fontSize: 14,
+    }}
+  >
+    ♻ {waste.category.name} ({waste.quantity} {waste.unit})
+  </Text>
+))}
+
+<Text style={styles.date}>
+  {new Date(item.scheduledDate).toLocaleDateString()} • {item.timeSlot}
+</Text>
+
+      </View>
+
+      <View style={styles.pointsContainer}>
+
+        <Text style={styles.points}>
+          {item.points > 0 ? `+${item.points}` : "-"}
+        </Text>
+
+        <Text style={styles.pointsLabel}>
+          {item.points > 0 ? "Points" : ""}
+        </Text>
+
+      </View>
+
+    </TouchableOpacity>
+
+  );
+
+})}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: any) =>
+  StyleSheet.create({
 
   container: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: colors.background,
   },
 
   content: {
@@ -106,13 +196,13 @@ const styles = StyleSheet.create({
   heading: {
     fontSize: 34,
     fontWeight: "700",
-    color: "#111827",
+   color: colors.text,
     marginTop: 20,
     marginBottom: 24,
   },
 
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: colors.card,
     borderRadius: 20,
     padding: 18,
     marginBottom: 18,
@@ -134,18 +224,18 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: "700",
-    color: "#111827",
+    color: colors.text,
   },
 
   subtitle: {
     marginTop: 4,
-    color: "#6B7280",
+    color: colors.subText,
     fontSize: 15,
   },
 
   date: {
     marginTop: 6,
-    color: "#9CA3AF",
+   color: colors.subText,
     fontSize: 13,
   },
 
@@ -160,7 +250,7 @@ const styles = StyleSheet.create({
   },
 
   pointsLabel: {
-    color: "#6B7280",
+    color: colors.subText,
     fontSize: 12,
   },
 

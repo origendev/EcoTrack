@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   SafeAreaView,
   ScrollView,
@@ -9,16 +9,29 @@ import {
   TouchableOpacity,
   Alert,
 } from "react-native";
-
+import { ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { COLORS } from "../../constants/colors";
 import MapView, { Marker } from "react-native-maps";
-
+import * as Location from "expo-location";
+import api from "../../api/api";
+import useTheme from "../../hooks/useTheme";
 export default function PickupScreen() {
-    const [selectedDate, setSelectedDate] = useState(21);
+    const [selectedDate, setSelectedDate] = useState(new Date());
     const [selectedSlot, setSelectedSlot] = useState("8 AM - 10 AM");
     const [selectedWaste, setSelectedWaste] = useState<string[]>([])
     const [address, setAddress] = useState("");
+    const { colors } = useTheme();
+const styles = createStyles(colors);
+    const [wasteTypes, setWasteTypes] = useState<any[]>([]);
+    const [wasteDetails, setWasteDetails] = useState<{
+  [key: string]: {
+    quantity: string;
+    unit: string;
+  };
+}>({});
+    
+
   const timeSlots = [
   "8 AM - 10 AM",
   "10 AM - 12 PM",
@@ -27,33 +40,56 @@ export default function PickupScreen() {
   "4 PM - 6 PM",
 ];
 
-const wasteTypes = [
-  {
-    name: "Organic",
-    icon: "leaf",
-    color: "#16A34A",
-  },
-  {
-    name: "Plastic",
-    icon: "water",
-    color: "#2563EB",
-  },
-  {
-    name: "Paper",
-    icon: "document-text",
-    color: "#D97706",
-  },
-  {
-    name: "Metal",
-    icon: "cube",
-    color: "#4B5563",
-  },
-  {
-    name: "Glass",
-    icon: "flask",
-    color: "#0891B2",
-  },
-];
+
+
+const getWasteIcon = (type: string) => {
+  switch (type.toLowerCase()) {
+    case "plastic":
+      return "cube-outline";
+
+    case "paper":
+      return "document-text-outline";
+
+    case "glass":
+      return "wine-outline";
+
+    case "metal":
+      return "construct-outline";
+
+    case "organic":
+      return "leaf-outline";
+
+    case "e-waste":
+    case "ewaste":
+      return "desktop-outline";
+
+    case "battery":
+      return "battery-half-outline";
+
+    case "textile":
+    case "textiles":
+    case "clothes":
+      return "shirt-outline";
+
+    default:
+      return "leaf-outline";
+  }
+};
+const dates = Array.from({ length: 4 }, (_, index) => {
+  const date = new Date();
+  date.setDate(date.getDate() + index);
+
+  return {
+    day: date.toLocaleDateString("en-US", {
+      weekday: "short",
+    }),
+    date: date.getDate(),
+    month: date.toLocaleDateString("en-US", {
+      month: "short",
+    }),
+    fullDate: date,
+  };
+});
 
 const [region, setRegion] = useState({
   latitude: 13.0827,
@@ -61,45 +97,136 @@ const [region, setRegion] = useState({
   latitudeDelta: 0.01,
   longitudeDelta: 0.01,
 });
+const [submitting, setSubmitting] = useState(false);
+useEffect(() => {
+  (async () => {
+    const { status } = await Location.requestForegroundPermissionsAsync();
 
+    if (status !== "granted") {
+      Alert.alert(
+        "Permission Required",
+        "Please allow location access to use your current location."
+      );
+      return;
+    }
+
+   
+
+    const location = await Location.getCurrentPositionAsync({});
+
+    setRegion({
+      latitude: location.coords.latitude,
+      longitude: location.coords.longitude,
+      latitudeDelta: 0.01,
+      longitudeDelta: 0.01,
+    });
+  })();
+}, []);
+useEffect(() => {
+  const loadCategories = async () => {
+    try {
+      const res = await api.get("/categories");
+
+      setWasteTypes(res.data);
+
+      console.log("Categories:", res.data);
+    } catch (err) {
+      console.log("Failed to load categories:", err);
+    }
+  };
+
+  loadCategories();
+}, []);
 const toggleWaste = (type: string) => {
   if (selectedWaste.includes(type)) {
-    setSelectedWaste(selectedWaste.filter((item) => item !== type));    
+    setSelectedWaste(selectedWaste.filter((item) => item !== type));
+
+    setWasteDetails((prev) => {
+      const updated = { ...prev };
+      delete updated[type];
+      return updated;
+    });
+
   } else {
     setSelectedWaste([...selectedWaste, type]);
+
+    setWasteDetails((prev) => ({
+      ...prev,
+      [type]: {
+        quantity: "",
+        unit: "kg",
+      },
+    }));
   }
 };
   
-
-const handleConfirmPickup = () => {
+const handleConfirmPickup = async () => {
+  setSubmitting(true);
 
   if (!address.trim()) {
-    Alert.alert(
-      "Address Required",
-      "Please enter your pickup address."
-    );
+    Alert.alert("Address Required", "Please enter your pickup address.");
+    setSubmitting(false);
     return;
   }
 
   if (selectedWaste.length === 0) {
-    Alert.alert(
-      "Waste Type Required",
-      "Please select at least one waste type."
-    );
+    Alert.alert("Waste Type Required", "Please select at least one waste type.");
+    setSubmitting(false);
     return;
   }
 
+  for (const waste of selectedWaste) {
+  if (
+    !wasteDetails[waste]?.quantity ||
+    Number(wasteDetails[waste].quantity) <= 0
+  ) {
+    Alert.alert(
+      "Quantity Required",
+      `Please enter a valid quantity for ${waste}.`
+    );
+
+    setSubmitting(false);
+    return;
+  }
+}
+const items = selectedWaste.map((name) => {
+  const category = wasteTypes.find((item) => item.name === name);
+
+  return {
+    categoryId: category?.id,
+    quantity: Number(wasteDetails[name]?.quantity),
+    unit: wasteDetails[name]?.unit,
+  };
+});
+  try {
+    
+  const response = await api.post("/pickups", {
+    address,
+    lat: region.latitude,
+    lng: region.longitude,
+
+   scheduledDate: selectedDate.toISOString(),
+    timeSlot: selectedSlot,
+
+    items,
+  });
+
+  console.log("Pickup Created:", response.data);
+
   Alert.alert(
-    "🎉 Pickup Scheduled",
-    `Address: ${address}
-
-Date: ${selectedDate}
-
-Time: ${selectedSlot}
-
-Waste: ${selectedWaste.join(", ")}`
+    "Success 🎉",
+    "Your pickup has been scheduled successfully."
   );
+setSubmitting(false);
+} catch (err: any) {
+  setSubmitting(false);
+  console.log("Pickup Error:", err.response?.data || err);
 
+  Alert.alert(
+    "Error",
+    err.response?.data?.error || "Failed to schedule pickup."
+  );
+}
 };
     return (
     
@@ -132,7 +259,7 @@ Waste: ${selectedWaste.join(", ")}`
 
 <MapView
   style={styles.map}
-  initialRegion={region}
+  region={region}
   mapType="standard"
   loadingEnabled={true}
 >
@@ -147,65 +274,49 @@ Waste: ${selectedWaste.join(", ")}`
 
 <View style={styles.dateRow}>
 
+{dates.map((item) => (
   <TouchableOpacity
+    key={item.date}
     style={[
       styles.dateCard,
-      selectedDate === 21 && styles.activeDate,
+      selectedDate.toDateString() === item.fullDate.toDateString() && styles.activeDate,
     ]}
-    onPress={() => setSelectedDate(21)}
+    onPress={() => setSelectedDate(item.fullDate)}
   >
-    <Text style={selectedDate === 21 ? styles.activeDay : styles.day}>
-      Tue
+    <Text
+      style={
+        selectedDate.toDateString() === item.fullDate.toDateString()
+          ? styles.activeDay
+          : styles.day
+      }
+    >
+      {item.day}
     </Text>
-    <Text style={selectedDate === 21 ? styles.activeNumber : styles.number}>
-      21
-    </Text>
-  </TouchableOpacity>
 
-  <TouchableOpacity
-    style={[
-      styles.dateCard,
-      selectedDate === 22 && styles.activeDate,
-    ]}
-    onPress={() => setSelectedDate(22)}
-  >
-    <Text style={selectedDate === 22 ? styles.activeDay : styles.day}>
-      Wed
+    <Text
+      style={
+         selectedDate.toDateString() === item.fullDate.toDateString()
+          ? styles.activeNumber
+          : styles.number
+      }
+    >
+      {item.date}
     </Text>
-    <Text style={selectedDate === 22 ? styles.activeNumber : styles.number}>
-      22
-    </Text>
-  </TouchableOpacity>
 
-  <TouchableOpacity
-    style={[
-      styles.dateCard,
-      selectedDate === 23 && styles.activeDate,
-    ]}
-    onPress={() => setSelectedDate(23)}
-  >
-    <Text style={selectedDate === 23 ? styles.activeDay : styles.day}>
-      Thu
-    </Text>
-    <Text style={selectedDate === 23 ? styles.activeNumber : styles.number}>
-      23
-    </Text>
-  </TouchableOpacity>
-
-  <TouchableOpacity
-    style={[
-      styles.dateCard,
-      selectedDate === 24 && styles.activeDate,
-    ]}
-    onPress={() => setSelectedDate(24)}
-  >
-    <Text style={selectedDate === 24 ? styles.activeDay : styles.day}>
-      Fri
-    </Text>
-    <Text style={selectedDate === 24 ? styles.activeNumber : styles.number}>
-      24
+    <Text
+      style={{
+        color:
+          selectedDate.toDateString() === item.fullDate.toDateString()
+            ? "#FFFFFF"
+            : "#6B7280",
+        fontSize: 12,
+        marginTop: 2,
+      }}
+    >
+      {item.month}
     </Text>
   </TouchableOpacity>
+))}
 
 </View>
 
@@ -268,12 +379,11 @@ Waste: ${selectedWaste.join(", ")}`
         onPress={() => toggleWaste(item.name)}
       >
 
-    <Ionicons
-  name={item.icon as any}
+<Ionicons
+  name={getWasteIcon(item.name) as any}
   size={30}
-  color={item.color}
+  color={COLORS.primary}
 />
-
 {selected && (
   <View
     style={{
@@ -299,6 +409,58 @@ Waste: ${selectedWaste.join(", ")}`
 <Text style={styles.wasteText}>
   {item.name}
 </Text>
+{selected && (
+  <View style={{ width: "100%", marginTop: 12 }}>
+    <TextInput
+      placeholder="Quantity"
+      keyboardType="numeric"
+      style={{
+        borderWidth: 1,
+        borderColor: "#E5E7EB",
+        borderRadius: 10,
+        padding: 10,
+        marginBottom: 8,
+        backgroundColor: "#FFFFFF",
+      }}
+      value={wasteDetails[item.name]?.quantity}
+      onChangeText={(text) =>
+        setWasteDetails((prev) => ({
+          ...prev,
+          [item.name]: {
+            ...prev[item.name],
+            quantity: text,
+          },
+        }))
+      }
+    />
+
+    <TouchableOpacity
+      style={{
+        borderWidth: 1,
+        borderColor: "#E5E7EB",
+        borderRadius: 10,
+        padding: 10,
+        backgroundColor: "#FFFFFF",
+      }}
+      onPress={() =>
+        setWasteDetails((prev) => ({
+          ...prev,
+          [item.name]: {
+            ...prev[item.name],
+            unit:
+              prev[item.name]?.unit === "kg"
+                ? "pcs"
+                : "kg",
+          },
+        }))
+      }
+    >
+      <Text style={{ textAlign: "center" }}>
+        {wasteDetails[item.name]?.unit}
+      </Text>
+    </TouchableOpacity>
+  </View>
+)}
 
       </TouchableOpacity>
 
@@ -312,11 +474,16 @@ Waste: ${selectedWaste.join(", ")}`
 <TouchableOpacity
   style={styles.confirmButton}
   onPress={handleConfirmPickup}
+  disabled={submitting}
 >
 
+  {submitting ? (
+  <ActivityIndicator color="#FFFFFF" />
+) : (
   <Text style={styles.confirmText}>
     Confirm Pickup
   </Text>
+)}
 
 </TouchableOpacity>
 
@@ -325,11 +492,12 @@ Waste: ${selectedWaste.join(", ")}`
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: any) =>
+  StyleSheet.create({
 
   container: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: colors.background,
   },
 
   content: {
@@ -340,26 +508,26 @@ const styles = StyleSheet.create({
   heading: {
     fontSize: 30,
     fontWeight: "800",
-    color: "#111827",
+    color: colors.text,
     marginBottom: 28,
   },
 
   label: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#111827",
+    color: colors.text,
     marginBottom: 10,
   },
 
   input: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: colors.card,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: "#E5E7EB",
     paddingHorizontal: 18,
     paddingVertical: 16,
     fontSize: 16,
-    color: "#111827",
+    color: colors.text,
   },
 
 
@@ -374,7 +542,7 @@ dateCard: {
   width: 70,
   height: 90,
   borderRadius: 18,
-  backgroundColor: "#FFFFFF",
+  backgroundColor: colors.card,
 
   justifyContent: "center",
   alignItems: "center",
@@ -389,14 +557,14 @@ activeDate: {
 },
 
 day: {
-  color: "#6B7280",
+  color: colors.subText,
   fontSize: 15,
 },
 
 number: {
   fontSize: 28,
   fontWeight: "700",
-  color: "#111827",
+  color: colors.text,
   marginTop: 6,
 },
 
@@ -415,29 +583,27 @@ activeNumber: {
 slotContainer: {
   flexDirection: "row",
   flexWrap: "wrap",
-  justifyContent: "space-between",
+  gap: 12,          // React Native 0.71+
   marginTop: 12,
   marginBottom: 28,
 },
 slotButton: {
-  width: "47%",
-  backgroundColor: "#FFFFFF",
+  width: "48%",
+  backgroundColor: colors.card,
   borderWidth: 1,
-  borderColor: "#E5E7EB",
+  borderColor: colors.border,
   borderRadius: 18,
   paddingVertical: 14,
   justifyContent: "center",
   alignItems: "center",
-  marginBottom: 12,
 },
-
 activeSlot: {
-  backgroundColor: COLORS.primary,
-  borderColor: COLORS.primary,
+  backgroundColor: colors.primary,
+  borderColor: colors.primary,
 },
 
 slotText: {
-  color: "#111827",
+  color: colors.text,
   fontWeight: "600",
 },
 
@@ -450,32 +616,31 @@ wasteContainer: {
   flexDirection: "row",
   flexWrap: "wrap",
   justifyContent: "space-between",
-  marginTop: 12,
-  marginBottom: 30,
+  alignItems: "flex-start", // 👈 Add this
 },
-
 wasteCard: {
   width: "30%",
-  backgroundColor: "#FFFFFF",
+  backgroundColor: colors.card,
   borderRadius: 18,
   borderWidth: 1,
-  borderColor: "#E5E7EB",
+  borderColor: colors.border,
   paddingVertical: 18,
   alignItems: "center",
   marginBottom: 14,
-},
 
+  alignSelf: "flex-start", // 👈 Add this
+},
 selectedWaste: {
-  borderColor: COLORS.primary,
+  borderColor: colors.primary,
   borderWidth: 2,
   backgroundColor: "#ECFDF5",
 },
-
 wasteText: {
   marginTop: 10,
   fontSize: 14,
   fontWeight: "600",
-  color: "#374151",
+  color: colors.text,
+  textAlign: "center",
 },
 
 confirmButton: {

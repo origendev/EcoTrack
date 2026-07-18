@@ -15,23 +15,41 @@ import HistoryScreen from "../screens/history/HistoryScreen";
 
 import ProfileScreen from "../screens/profile/ProfileScreen";
 
+import useTheme from "../hooks/useTheme";
+import { COLORS } from "../constants/colors";     
+
 
 export default function BottomTabNavigator() {
+
+  const { colors } = useTheme();
+
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
 
-        tabBarActiveTintColor: "#10B981",
-        tabBarInactiveTintColor: "#9CA3AF",
+        tabBarActiveTintColor: COLORS.primary,
+tabBarInactiveTintColor: colors.subText,
 
-        tabBarStyle: {
-          height: 70,
-          paddingBottom: 10,
-          paddingTop: 10,
-          borderTopWidth: 0,
-          elevation: 10,
-        },
+       tabBarStyle: {
+  height: 70,
+  paddingBottom: 10,
+  paddingTop: 10,
+
+  backgroundColor: colors.card,
+
+  borderTopColor: colors.border,
+  borderTopWidth: 1,
+
+  elevation: 0,
+},
+
+tabBarLabelStyle: {
+  fontWeight: "600",
+  fontSize: 12,
+},
+
+tabBarHideOnKeyboard: true,
 
         tabBarIcon: ({ color, size }) => {
           let iconName: keyof typeof Ionicons.glyphMap = "home";
@@ -94,4 +112,5 @@ export default function BottomTabNavigator() {
       />
     </Tab.Navigator>
   );
-}
+ };
+ 

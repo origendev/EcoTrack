@@ -13,10 +13,71 @@ import { Ionicons } from "@expo/vector-icons";
 import { COLORS } from "../../constants/colors";
 import QuickAction from "../../components/QuickAction";
 import { useNavigation } from "@react-navigation/native";
+import { useUser } from "@clerk/clerk-expo";
+import  { useEffect, useState } from "react";
+import api from "../../api/api";
+import { useAuth } from "@clerk/clerk-expo";
+import { useFocusEffect } from "@react-navigation/native";
+import useTheme from "../../hooks/useTheme";
 
 export default function DashboardScreen() {
   const navigation = useNavigation<any>();
+  const { colors } = useTheme();
+const styles = createStyles(colors);  
+   const { user } = useUser();
+   const { getToken } = useAuth();
+const [stats, setStats] = useState({
+  upcomingPickups: 0,
+  completedPickups: 0,
+  totalPickups: 0,
+});
+const [recentPickups, setRecentPickups] = useState<any[]>([]);
+const [userPoints, setUserPoints] = useState(0);
 
+const loadDashboard = async () => {
+  try {
+    const [pickupsRes, profileRes] = await Promise.all([
+  api.get("/pickups"),
+  api.get("/profile"),
+]);
+
+const pickups = pickupsRes.data;
+
+setUserPoints(profileRes.data.points);
+
+    setStats({
+      totalPickups: pickups.length,
+
+      upcomingPickups: pickups.filter(
+        (p: any) =>
+          p.status === "PENDING" ||
+          p.status === "ASSIGNED"
+      ).length,
+
+      completedPickups: pickups.filter(
+        (p: any) =>
+          p.status === "COMPLETED"
+      ).length,
+    });
+
+    setRecentPickups(pickups.slice(0, 3));
+
+
+  } catch (err: any) {
+    console.log(err.response?.data || err);
+  } finally {
+    setLoading(false);
+  }
+};
+useFocusEffect(
+  React.useCallback(() => {
+    loadDashboard();
+
+    return () => {};
+  }, [])
+);
+
+const [loading, setLoading] = useState(true);
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
@@ -25,27 +86,69 @@ export default function DashboardScreen() {
       >
         {/* Header */}
 
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.logo}>🌿 EcoTrack</Text>
+    <View style={styles.header}>
+  <View>
+    <Text style={styles.logo}>🌿 EcoTrack</Text>
 
-            <Text style={styles.welcome}>
-              Welcome back,
-            </Text>
+    <Text style={styles.welcome}>
+      Welcome back,
+    </Text>
 
-            <Text style={styles.name}>
-              Vishaal 👋
-            </Text>
-          </View>
+    <Text style={styles.name}>
+      {user?.firstName ?? "User"} 👋
+    </Text>
+  </View>
 
-          <View style={styles.notification}>
-            <Ionicons
-              name="notifications-outline"
-              size={22}
-              color="#111827"
-            />
-          </View>
-        </View>
+  <TouchableOpacity
+    style={styles.notification}
+    onPress={() =>
+      Alert.alert(
+        "Notifications",
+        "No new notifications."
+      )
+    }
+  >
+    <Ionicons
+      name="notifications-outline"
+      size={22}
+      color={colors.text}
+    />
+  </TouchableOpacity>
+</View>
+
+
+
+<TouchableOpacity
+  style={[
+    styles.recyclerCard,
+    { backgroundColor: colors.card }
+  ]}
+  onPress={() => navigation.navigate("RecyclerDashboard")}
+>
+  <View style={styles.recyclerIcon}>
+    <Ionicons
+      name="cube-outline"
+      size={28}
+      color="#10B981"
+    />
+  </View>
+
+  <View style={{ flex: 1 }}>
+    <Text style={styles.recyclerTitle}>
+      Recycler Portal
+    </Text>
+
+    <Text style={styles.recyclerSubtitle}>
+      Manage pending pickups and complete collections
+    </Text>
+  </View>
+
+  <Ionicons
+    name="chevron-forward"
+    size={22}
+    color={colors.text}
+  />
+</TouchableOpacity>
 
         {/* Eco Points Card */}
 
@@ -58,12 +161,16 @@ export default function DashboardScreen() {
     </Text>
 
     <Text style={styles.pointsValue}>
-      240
-    </Text>
+  {userPoints}
+</Text> 
 
-    <Text style={styles.historyText}>
-      View History →
-    </Text>
+    <TouchableOpacity
+  onPress={() => navigation.navigate("History")}
+>
+  <Text style={styles.historyText}>
+    View History →
+  </Text>
+</TouchableOpacity>
 
   </View>
 
@@ -197,46 +304,52 @@ export default function DashboardScreen() {
 
 <View style={styles.summaryContainer}>
 
-  <View style={[styles.summaryCard, { backgroundColor: "#EFF6FF" }]}>
+  <View style={styles.summaryCard}>
     <Ionicons
       name="checkmark-circle"
       size={28}
       color="#2563EB"
     />
 
-    <Text style={styles.summaryNumber}>18</Text>
+    <Text style={styles.summaryNumber}>
+  {stats.completedPickups}
+</Text>
 
     <Text style={styles.summaryLabel}>
       Completed
     </Text>
   </View>
 
-  <View style={[styles.summaryCard, { backgroundColor: "#FEFCE8" }]}>
+  <View style={styles.summaryCard}>
     <Ionicons
       name="time"
       size={28}
       color="#CA8A04"
     />
 
-    <Text style={styles.summaryNumber}>2</Text>
+    <Text style={styles.summaryNumber}>
+  {stats.upcomingPickups}
+</Text>
 
     <Text style={styles.summaryLabel}>
       Pending
     </Text>
   </View>
 
-  <View style={[styles.summaryCard, { backgroundColor: "#ECFDF5" }]}>
+  <View style={styles.summaryCard}>
     <Ionicons
       name="leaf"
       size={28}
       color={COLORS.primary}
     />
 
-    <Text style={styles.summaryNumber}>240</Text>
+    <Text style={styles.summaryNumber}>
+  {stats.totalPickups}
+</Text>
 
-    <Text style={styles.summaryLabel}>
-      Points
-    </Text>
+<Text style={styles.summaryLabel}>
+  Total
+</Text>
   </View>
 
 </View>
@@ -244,69 +357,54 @@ export default function DashboardScreen() {
 {/* Recent Activity */}
 
 <View style={styles.activitySection}>
-
-  <Text style={styles.activityHeading}>
-    Recent Activity
-  </Text>
-
-  <View style={styles.activityCard}>
+<Text style={styles.activityHeading}>
+  Recent Activity
+</Text>
+{recentPickups.map((pickup) => (
+  <View key={pickup.id} style={styles.activityCard}>
 
     <View style={styles.activityIcon}>
       <Ionicons
-        name="checkmark-circle"
+        name={
+          pickup.status === "COMPLETED"
+            ? "checkmark-circle"
+            : pickup.status === "PENDING"
+            ? "time"
+            : pickup.status === "ASSIGNED"
+            ? "bicycle"
+            : "close-circle"
+        }
         size={26}
-        color="#22C55E"
+        color={
+          pickup.status === "COMPLETED"
+            ? "#22C55E"
+            : pickup.status === "PENDING"
+            ? "#CA8A04"
+            : pickup.status === "ASSIGNED"
+            ? "#2563EB"
+            : "#DC2626"
+        }
       />
     </View>
 
     <View style={{ flex: 1 }}>
-
       <Text style={styles.activityTitle}>
-        Pickup Completed
+        {pickup.status.charAt(0) + pickup.status.slice(1).toLowerCase()} Pickup
       </Text>
 
       <Text style={styles.activitySubtitle}>
-        Plastic • Paper • Glass
+        📍 {pickup.address}
       </Text>
-
     </View>
 
     <Text style={styles.activityTime}>
-      Today
+      {new Date(pickup.scheduledDate).toLocaleDateString()}
     </Text>
 
   </View>
-
-  <View style={styles.activityCard}>
-
-    <View style={styles.activityIcon}>
-      <Ionicons
-        name="leaf"
-        size={24}
-        color={COLORS.primary}
-      />
-    </View>
-
-    <View style={{ flex: 1 }}>
-
-      <Text style={styles.activityTitle}>
-        +50 EcoPoints Earned
-      </Text>
-
-      <Text style={styles.activitySubtitle}>
-        Recycling Reward
-      </Text>
-
-    </View>
-
-    <Text style={styles.activityTime}>
-      Yesterday
-    </Text>
-
-  </View>
+))}
 
 </View>
-
         {/* Quick Actions */}
 
  {/*
@@ -371,9 +469,11 @@ export default function DashboardScreen() {
   );
 }
 
-const styles = StyleSheet.create({container: {
+const createStyles = (colors: any) =>
+  StyleSheet.create({
+  container: {
   flex: 1,
-  backgroundColor: "#F8FAFC",
+  backgroundColor: colors.background,
 },
 
 header: {
@@ -387,18 +487,18 @@ header: {
 logo: {
   fontSize: 24,
   fontWeight: "700",
-  color: COLORS.primary,
+  color: colors.primary,
 },
 
 welcome: {  marginTop: 18,
-  color: "#6B7280",
+  color: colors.subText,
   fontSize: 16,
 },
 
 name: {
   fontSize: 28,
   fontWeight: "800",
-  color: "#111827",
+  color: colors.text,
   marginTop: 5,
 },
 
@@ -406,11 +506,11 @@ notification: {
   width: 44,
   height: 44,
   borderRadius: 22,
-  backgroundColor: "#fff",
+backgroundColor: colors.card,
   justifyContent: "center",
   alignItems: "center",
 
-  shadowColor: "#000",
+ shadowColor: colors.shadow,  
   shadowOpacity: 0.08,
   shadowRadius: 10,
   elevation: 5,
@@ -426,7 +526,7 @@ statsContainer: {
 
 statCard: {
   width: "48%",
-  backgroundColor: "#fff",
+  backgroundColor: colors.card,
   borderRadius: 18,
   padding: 18,
   marginBottom: 16,
@@ -440,18 +540,18 @@ statCard: {
 statNumber: {
   fontSize: 28,
   fontWeight: "700",
-  color: "#111827",
+  color: colors.text,
   marginTop: 12,
 },
 
 statTitle: {
   marginTop: 6,
-  color: "#6B7280",
+  color: colors.subText,
   fontSize: 14,
 },
 
 pickupCard: {
-  backgroundColor: "#FFFFFF",
+  backgroundColor: colors.card,
   marginHorizontal: 20,
   marginTop: 10,
   borderRadius: 20,
@@ -472,7 +572,7 @@ pickupHeader: {
 pickupTitle: {
   fontSize: 20,
   fontWeight: "700",
-  color: "#111827",
+  color: colors.text
 },
 
 statusBadge: {
@@ -492,13 +592,13 @@ pickupDate: {
   marginTop: 18,
   fontSize: 18,
   fontWeight: "700",
-  color: "#111827",
+  color: colors.text,
 },
 
 pickupWaste: {
   marginTop: 8,
   fontSize: 15,
-  color: "#6B7280",
+  color: colors.text,
 },
 
 pickupFooter: {
@@ -509,7 +609,7 @@ pickupFooter: {
 
 locationText: {
   marginLeft: 8,
-  color: "#6B7280",
+  color: colors.subText,
   fontSize: 14,
 },
 
@@ -521,7 +621,7 @@ section: {
 sectionTitle: {
   fontSize: 22,
   fontWeight: "700",
-  color: "#111827",
+  color: colors.text,
   marginBottom: 18,
 },
 
@@ -571,7 +671,7 @@ pointsIcon: {
 },
 
 scheduleCard: {
-  backgroundColor: "#FFFFFF",
+  backgroundColor: colors.card,
   marginHorizontal: 20,
   marginTop: 20,
   borderRadius: 24,
@@ -588,12 +688,12 @@ scheduleCard: {
 scheduleTitle: {
   fontSize: 24,
   fontWeight: "700",
-  color: "#111827",
+  color: colors.text,
 },
 
 scheduleSubtitle: {
   marginTop: 8,
-  color: "#6B7280",
+  color: colors.subText,
   fontSize: 15,
   lineHeight: 22,
 },
@@ -624,7 +724,7 @@ truckCircle: {
 
 
 planCard: {
-  backgroundColor: "#FFFFFF",
+backgroundColor: colors.card,
   marginHorizontal: 20,
   marginTop: 20,
   borderRadius: 24,
@@ -641,19 +741,18 @@ planCard: {
 planTitle: {
   fontSize: 22,
   fontWeight: "700",
-  color: "#111827",
-},
+color: colors.text,},
 
 planSubtitle: {
   marginTop: 8,
-  color: "#6B7280",
+  color: colors.subText,
   fontSize: 15,
   lineHeight: 22,
 },
 
 planButton: {
   marginTop: 20,
-  backgroundColor: "#ECFDF5",
+  backgroundColor: colors.primary,
   paddingHorizontal: 18,
   paddingVertical: 10,
   borderRadius: 20,
@@ -661,7 +760,7 @@ planButton: {
 },
 
 planButtonText: {
-  color: COLORS.primary,
+  color: colors.text,
   fontWeight: "700",
 },
 
@@ -685,23 +784,22 @@ summaryContainer: {
 summaryCard: {
   width: "31%",
   height: 150,
-
   borderRadius: 18,
   justifyContent: "center",
   alignItems: "center",
-
   paddingHorizontal: 8,
+  backgroundColor: colors.card,
 },
 summaryNumber: {
   fontSize: 28,
   fontWeight: "700",
-  color: "#111827",
-  marginTop: 12,
+  color: colors.text,
+  marginTop: 12,  
 },
 
 summaryLabel: {
   marginTop: 8,
-  color: "#6B7280",
+  color: colors.subText,
   fontSize: 14,
   textAlign: "center",
 },
@@ -714,12 +812,12 @@ activitySection: {
 activityHeading: {
   fontSize: 24,
   fontWeight: "700",
-  color: "#111827",
+  color: colors.text,
   marginBottom: 16,
 },
 
 activityCard: {
-  backgroundColor: "#FFFFFF",
+  backgroundColor: colors.card,
   borderRadius: 18,
   padding: 18,
   marginBottom: 14,
@@ -745,19 +843,53 @@ activityIcon: {
 activityTitle: {
   fontSize: 16,
   fontWeight: "700",
-  color: "#111827",
+  color: colors.text,
 },
 
 activitySubtitle: {
   fontSize: 14,
-  color: "#6B7280",
+  color: colors.subText,
   marginTop: 4,
 },
 
 activityTime: {
-  color: "#9CA3AF",
+  color: colors.subText,
   fontSize: 13,
   fontWeight: "600",
+},
+
+
+recyclerCard: {
+  marginHorizontal: 20,
+  marginTop: 16,
+  marginBottom: 10,
+  padding: 18,
+  borderRadius: 18,
+  flexDirection: "row",
+  alignItems: "center",
+  elevation: 3,
+},
+
+recyclerIcon: {
+  width: 55,
+  height: 55,
+  borderRadius: 28,
+  backgroundColor: "#ECFDF5",
+  justifyContent: "center",
+  alignItems: "center",
+  marginRight: 15,
+},
+
+recyclerTitle: {
+  fontSize: 17,
+  fontWeight: "700",
+  color: colors.text,
+},
+
+recyclerSubtitle: {
+  marginTop: 4,
+  fontSize: 13,
+  color: colors.subText,
 },
 });
 
